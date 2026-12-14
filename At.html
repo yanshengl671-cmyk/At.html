@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>荒野動物大亂鬥 - 手機雙搖桿版</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #1a1a1a;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+            touch-action: none; /* 防止手機瀏覽器滑動翻頁或縮放 */
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        /* 角色選擇與結束畫面 */
+        .overlay-screen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.88);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+            z-index: 20;
+            padding: 15px;
+            text-align: center;
+        }
+        .overlay-screen h1 {
+            font-size: clamp(22px, 5vw, 36px);
+            margin: 0 0 10px;
+        }
+        .overlay-screen p {
+            font-size: clamp(12px, 3vw, 16px);
+            color: #ecf0f1;
+            margin: 0 0 15px;
+        }
+        .char-cards {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            justify-content: center;
+            max-width: 700px;
+        }
+        .card {
+            background: #2c3e50;
+            border: 3px solid #34495e;
+            border-radius: 12px;
+            padding: 12px;
+            width: clamp(105px, 28vw, 175px);
+            text-align: center;
+            cursor: pointer;
+            transition: transform 0.15s, border-color 0.15s;
+        }
+        .card:active, .card:hover {
+            transform: scale(0.96);
+            border-color: #f1c40f;
+        }
+        .card h3 { margin: 6px 0 4px; color: #f1c40f; font-size: clamp(14px, 3.5vw, 18px); }
+        .card p { font-size: clamp(11px, 2.5vw, 13px); color: #bdc3c7; line-height: 1.3; margin: 0; }
+
+        /* 頂部狀態欄 */
+        #top-hud {
+            position: absolute;
+            top: 15px; left: 15px; right: 15px;
+            display: flex;
+            justify-content: space-between;
+            font-size: clamp(16px, 4vw, 22px);
+            font-weight: bold;
+            text-shadow: 2px 2px 4px #000;
+        }
+
+        /* 右側技能搖桿區 */
+        #skill-pad-container {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 210px;
+            height: 210px;
+            pointer-events: none;
+        }
+        .skill-btn {
+            position: absolute;
+            border-radius: 50%;
+            background: rgba(0, 0, 0, 0.55);
+            border: 3px solid #95a5a6;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+            overflow: hidden;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        }
+        .skill-btn.aiming {
+            border-color: #f1c40f;
+            transform: scale(1.08);
+            box-shadow: 0 0 18px rgba(241, 196, 15, 0.8);
+        }
+        /* 主武器：散彈（右下角大按鈕） */
+        #btn-slot-0 {
+            width: 82px; height: 82px;
+            bottom: 10px; right: 10px;
+            border-color: #e67e22;
+        }
+        /* 副武器：步槍（左上方） */
+        #btn-slot-1 {
+            width: 66px; height: 66px;
+            bottom: 95px; right: 85px;
+            border-color: #3498db;
+        }
+        /* 投擲物：炸彈（正上方） */
+        #btn-slot-2 {
+            width: 66px; height: 66px;
+            bottom: 115px; right: 10px;
+            border-color: #e74c3c;
+        }
+        .btn-icon { font-size: 24px; z-index: 2; }
+        .btn-label { font-size: 11px; font-weight: bold; z-index: 2; margin-top: 2px; }
+        .cd-overlay {
+            position: absolute;
+            bottom: 0; left: 0; width: 100%;
+            background: rgba(231, 76, 60, 0.65);
+            height: 0%;
+            z-index: 1;
+        }
+        button.restart-btn {
+            padding: 12px 30px;
+            font-size: 18px;
+            background: #e67e22;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            margin-top: 15px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="ui-layer">
+    <div id="top-hud">
+        <div>存活: <span id="alive-count">10</span> / 10</div>
+        <div>擊殺: <span id="kill-count">0</span></div>
+    </div>
+
+    <!-- 右側三顆觸控瞄準搖桿 -->
+    <div id="skill-pad-container">
+        <div class="skill-btn" id="btn-slot-2" data-slot="2">
+            <div class="cd-overlay" id="cd-2"></div>
+            <span class="btn-icon">💣</span>
+            <span class="btn-label">炸彈</span>
+        </div>
+        <div class="skill-btn" id="btn-slot-1" data-slot="1">
+            <div class="cd-overlay" id="cd-1"></div>
+            <span class="btn-icon">🎯</span>
+            <span class="btn-label">步槍</span>
+        </div>
+        <div class="skill-btn" id="btn-slot-0" data-slot="0">
+            <div class="cd-overlay" id="cd-0"></div>
+            <span class="btn-icon">🔫</span>
+            <span class="btn-label">散彈</span>
+        </div>
+    </div>
+</div>
+
+<!-- 開始與角色選擇畫面 -->
+<div id="start-screen" class="overlay-screen">
+    <h1>🦁 荒野動物大亂鬥</h1>
+    <p>左手滑動移動 | 右手按住技能拖曳瞄準、放開射擊（輕點自動瞄準）</p>
+    <div class="char-cards">
+        <div class="card" onclick="startGame('fox')">
+            <div style="font-size: 36px;">🦊</div>
+            <h3>疾風狐狸</h3>
+            <p>移速極快<br>游擊繞背高手<br>血量: 850</p>
+        </div>
+        <div class="card" onclick="startGame('bear')">
+            <div style="font-size: 36px;">🐻</div>
+            <h3>重裝棕熊</h3>
+            <p>高血量高傷害<br>近戰正面霸主<br>血量: 1400</p>
+        </div>
+        <div class="card" onclick="startGame('eagle')">
+            <div style="font-size: 36px;">🦅</div>
+            <h3>神射手老鷹</h3>
+            <p>超遠射程加成<br>精準狙擊專家<br>血量: 1000</p>
+        </div>
+    </div>
+</div>
+
+<!-- 結束畫面 -->
+<div id="end-screen" class="overlay-screen" style="display: none;">
+    <h1 id="end-title">遊戲結束</h1>
+    <p id="end-stats" style="font-size: 18px;"></p>
+    <button class="restart-btn" onclick="location.reload()">再玩一局</button>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// 視窗尺寸與自適應縮放（手機小螢幕自動拉遠一點視野）
+let viewScale = 1.0;
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const minDim = Math.min(canvas.width, canvas.height);
+    viewScale = minDim < 600 ? 0.72 : 1.0;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// 遊戲常數與角色設定
+const MAP_SIZE = 2400;
+const CHARACTERS = {
+    fox: { name: '疾風狐狸', emoji: '🦊', hp: 850, speed: 5.2, color: '#e67e22', dmgMult: 1.0, rangeMult: 1.0 },
+    bear: { name: '重裝棕熊', emoji: '🐻', hp: 1400, speed: 3.6, color: '#8e44ad', dmgMult: 1.2, rangeMult: 0.9 },
+    eagle: { name: '神射手老鷹', emoji: '🦅', hp: 1000, speed: 4.3, color: '#2980b9', dmgMult: 1.05, rangeMult: 1.3 }
+};
+
+let gameState = 'MENU';
+let entities = [];
+let projectiles = [];
+let grenades = [];
+let particles = [];
+let bushes = [];
+let walls = [];
+let items = [];
+let player = null;
+let kills = 0;
+let zone = { x: MAP_SIZE/2, y: MAP_SIZE/2, radius: MAP_SIZE * 0.75, targetRadius: 200, shrinkSpeed: 0.25 };
+
+// ================= 觸控雙搖桿與鍵鼠系統 =================
+const moveStick = {
+    active: false,
+    touchId: null,
+    originX: 0, originY: 0,
+    currX: 0, currY: 0,
+    dx: 0, dy: 0,
+    maxRadius: 55
+};
+
+const aimStick = {
+    active: false,
+    touchId: null,
+    slot: 0,
+    startX: 0, startY: 0,
+    currX: 0, currY: 0,
+    angle: 0,
+    power: 0, // 0 ~ 1 拖曳距離比例
+    isDragged: false,
+    maxRadius: 65
+};
+
+// 左半螢幕觸控監聽（動態移動搖桿）
+canvas.addEventListener('touchstart', e => {
+    if (gameState !== 'PLAYING') return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        // 左半邊螢幕控制移動
+        if (t.clientX < canvas.width * 0.55 && !moveStick.active) {
+            moveStick.active = true;
+            moveStick.touchId = t.identifier;
+            moveStick.originX = t.clientX;
+            moveStick.originY = t.clientY;
+            moveStick.currX = t.clientX;
+            moveStick.currY = t.clientY;
+            moveStick.dx = 0;
+            moveStick.dy = 0;
+        }
+    }
+}, { passive: false });
+
+window.addEventListener('touchmove', e => {
+    if (gameState !== 'PLAYING') return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+
+        // 更新左搖桿（移動）
+        if (moveStick.active && t.identifier === moveStick.touchId) {
+            moveStick.currX = t.clientX;
+            moveStick.currY = t.clientY;
+            const rawDx = moveStick.currX - moveStick.originX;
+            const rawDy = moveStick.currY - moveStick.originY;
+            const dist = Math.hypot(rawDx, rawDy);
+            const clamped = Math.min(dist, moveStick.maxRadius);
+            const angle = Math.atan2(rawDy, rawDx);
+
+            if (dist > 5) {
+                moveStick.dx = Math.cos(angle) * (clamped / moveStick.maxRadius);
+                moveStick.dy = Math.sin(angle) * (clamped / moveStick.maxRadius);
+            } else {
+                moveStick.dx = 0;
+                moveStick.dy = 0;
+            }
+        }
+
+        // 更新右搖桿（技能瞄準）
+        if (aimStick.active && t.identifier === aimStick.touchId) {
+            aimStick.currX = t.clientX;
+            aimStick.currY = t.clientY;
+            const rawDx = aimStick.currX - aimStick.startX;
+            const rawDy = aimStick.currY - aimStick.startY;
+            const dist = Math.hypot(rawDx, rawDy);
+
+            if (dist > 12) {
+                aimStick.isDragged = true;
+                aimStick.angle = Math.atan2(rawDy, rawDx);
+                aimStick.power = Math.min(1, dist / aimStick.maxRadius);
+                if (player) player.angle = aimStick.angle;
+            } else {
+                aimStick.isDragged = false;
+                aimStick.power = 0;
+            }
+        }
+    }
+}, { passive: false });
+
+function handleTouchEnd(e) {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+
+        // 釋放左搖桿
+        if (moveStick.active && t.identifier === moveStick.touchId) {
+            moveStick.active = false;
+            moveStick.touchId = null;
+            moveStick.dx = 0;
+            moveStick.dy = 0;
+        }
+
+        // 釋放右技能搖桿 -> 發射武器！
+        if (aimStick.active && t.identifier === aimStick.touchId) {
+            const btn = document.getElementById(`btn-slot-${aimStick.slot}`);
+            if (btn) btn.classList.remove('aiming');
+
+            if (gameState === 'PLAYING' && player && player.hp > 0) {
+                fireFromStick(aimStick.slot, aimStick.isDragged, aimStick.angle, aimStick.power);
+            }
+            aimStick.active = false;
+            aimStick.touchId = null;
+            aimStick.isDragged = false;
+        }
+    }
+}
+window.addEventListener('touchend', handleTouchEnd);
+window.addEventListener('touchcancel', handleTouchEnd);
+
+// 綁定右側三顆技能按鈕的觸控事件
+document.querySelectorAll('.skill-btn').forEach(btn => {
+    btn.addEventListener('touchstart', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (gameState !== 'PLAYING' || !player || player.hp <= 0) return;
+
+        const t = e.changedTouches[0];
+        const slot = parseInt(btn.getAttribute('data-slot'));
+
+        aimStick.active = true;
+        aimStick.touchId = t.identifier;
+        aimStick.slot = slot;
+        aimStick.startX = t.clientX;
+        aimStick.startY = t.clientY;
+        aimStick.currX = t.clientX;
+        aimStick.currY = t.clientY;
+        aimStick.isDragged = false;
+        aimStick.power = 0;
+        aimStick.angle = player.angle;
+
+        btn.classList.add('aiming');
+    }, { passive: false });
+});
+
+// 觸控釋放時計算瞄準或自動瞄準
+function fireFromStick(slot, isDragged, angle, power) {
+    if (!isDragged) {
+        // 輕點自動鎖定最近的可見敵人 (Auto-Aim)
+        const target = findNearestEnemy(player, 600);
+        if (target) {
+            player.angle = Math.atan2(target.y - player.y, target.x - player.x);
+            player.useWeapon(slot, target.x, target.y);
+            return;
+        }
+    }
+    // 拖曳瞄準施放
+    player.angle = angle;
+    if (slot === 2) {
+        // 炸彈根據拖曳力道決定投擲距離
+        const maxThrow = 450 * player.rangeMult;
+        const throwDist = isDragged ? Math.max(100, power * maxThrow) : 260;
+        const tx = player.x + Math.cos(angle) * throwDist;
+        const ty = player.y + Math.sin(angle) * throwDist;
+        player.useWeapon(2, tx, ty);
+    } else {
+        player.useWeapon(slot);
+    }
+}
+
+function findNearestEnemy(source, maxRange) {
+    let nearest = null;
+    let minDist = maxRange;
+    entities.forEach(other => {
+        if (other === source || other.hp <= 0) return;
+        const d = Math.hypot(other.x - source.x, other.y - source.y);
+        if (other.inBush && other.revealTimer <= 0 && d > 130) return;
+        if (d < minDist) {
+            minDist = d;
+            nearest = other;
+        }
+    });
+    return nearest;
+}
+
+// 保留電腦鍵盤滑鼠相容性
+const keys = {};
+const mouse = { x: 0, y: 0, worldX: 0, worldY: 0 };
+window.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (gameState === 'PLAYING' && player && player.hp > 0) {
+        if (e.code === 'KeyE') player.useWeapon(1);
+        if (e.code === 'Space') player.useWeapon(2);
+    }
+});
+window.addEventListener('keyup', e => keys[e.code] = false);
+window.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+window.addEventListener('mousedown', e => {
+    if (gameState !== 'PLAYING' || !player || player.hp <= 0) return;
+    if (e.button === 0) player.useWeapon(0);
+    if (e.button === 2) player.useWeapon(1);
+});
+window.addEventListener('contextmenu', e => e.preventDefault());
+
+// ================= 遊戲實體類別 =================
+class Entity {
+    constructor(x, y, typeKey, isPlayer = false) {
+        const stats = CHARACTERS[typeKey];
+        this.x = x;
+        this.y = y;
+        this.radius = 24;
+        this.typeKey = typeKey;
+        this.emoji = stats.emoji;
+        this.maxHp = stats.hp;
+        this.hp = stats.hp;
+        this.speed = stats.speed;
+        this.color = stats.color;
+        this.dmgMult = stats.dmgMult;
+        this.rangeMult = stats.rangeMult;
+        this.isPlayer = isPlayer;
+        this.angle = 0;
+        this.inBush = false;
+        this.revealTimer = 0;
+
+        this.weapons = [
+            { cd: 1200, lastUsed: 0 }, // 0: 散彈
+            { cd: 600, lastUsed: 0 },  // 1: 步槍
+            { cd: 3500, lastUsed: 0 }  // 2: 炸彈
+        ];
+
+        this.aiMoveDir = { x: 0, y: 0 };
+        this.aiChangeDirTimer = 0;
+    }
+
+    update(dt) {
+        if (this.hp <= 0) return;
+        if (this.revealTimer > 0) this.revealTimer -= dt;
+
+        this.inBush = bushes.some(b => Math.hypot(this.x - b.x, this.y - b.y) < b.radius);
+
+        // 毒圈傷害
+        if (Math.hypot(this.x - zone.x, this.y - zone.y) > zone.radius) {
+            this.takeDamage(2, null);
+        }
+
+        if (this.isPlayer) {
+            this.handlePlayerInput();
+        } else {
+            this.handleAI(dt);
+        }
+
+        // 地圖邊界與牆壁碰撞
+        this.x = Math.max(this.radius, Math.min(MAP_SIZE - this.radius, this.x));
+        this.y = Math.max(this.radius, Math.min(MAP_SIZE - this.radius, this.y));
+
+        walls.forEach(w => {
+            const closestX = Math.max(w.x, Math.min(this.x, w.x + w.w));
+            const closestY = Math.max(w.y, Math.min(this.y, w.y + w.h));
+            const dx = this.x - closestX;
+            const dy = this.y - closestY;
+            const dist = Math.hypot(dx, dy);
+            if (dist < this.radius && dist > 0) {
+                const overlap = this.radius - dist;
+                this.x += (dx / dist) * overlap;
+                this.y += (dy / dist) * overlap;
+            }
+        });
+
+        // 撿取補血包
+        for (let i = items.length - 1; i >= 0; i--) {
+            const item = items[i];
+            if (Math.hypot(this.x - item.x, this.y - item.y) < this.radius + 15) {
+                if (this.hp < this.maxHp) {
+                    this.hp = Math.min(this.maxHp, this.hp + 300);
+                    createParticles(this.x, this.y, '#2ecc71', 10);
+                    items.splice(i, 1);
+                }
+            }
+        }
+    }
+
+    handlePlayerInput() {
+        let vx = 0, vy = 0;
+
+        // 優先讀取手機虛擬左搖桿
+        if (moveStick.active) {
+            vx = moveStick.dx;
+            vy = moveStick.dy;
+            // 若右搖桿沒有正在瞄準，角色面向移動方向
+            if (!aimStick.active && (vx !== 0 || vy !== 0)) {
+                this.angle = Math.atan2(vy, vx);
+            }
+        } else {
+            // 鍵盤備援
+            if (keys['KeyW'] || keys['ArrowUp']) vy -= 1;
+            if (keys['KeyS'] || keys['ArrowDown']) vy += 1;
+            if (keys['KeyA'] || keys['ArrowLeft']) vx -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) vx += 1;
+            if (vx !== 0 || vy !== 0) {
+                const len = Math.hypot(vx, vy);
+                vx /= len; vy /= len;
+            }
+            if (!('ontouchstart' in window)) {
+                const camX = this.x - (canvas.width / 2) / viewScale;
+                const camY = this.y - (canvas.height / 2) / viewScale;
+                mouse.worldX = mouse.x / viewScale + camX;
+                mouse.worldY = mouse.y / viewScale + camY;
+                this.angle = Math.atan2(mouse.worldY - this.y, mouse.worldX - this.x);
+            }
+        }
+
+        this.x += vx * this.speed;
+        this.y += vy * this.speed;
+    }
+
+    handleAI(dt) {
+        const nearest = findNearestEnemy(this, 650);
+        const distToCenter = Math.hypot(this.x - zone.x, this.y - zone.y);
+
+        if (distToCenter > zone.radius - 100) {
+            const angleToCenter = Math.atan2(zone.y - this.y, zone.x - this.x);
+            this.x += Math.cos(angleToCenter) * this.speed;
+            this.y += Math.sin(angleToCenter) * this.speed;
+        } else if (nearest) {
+            const minDist = Math.hypot(nearest.x - this.x, nearest.y - this.y);
+            this.angle = Math.atan2(nearest.y - this.y, nearest.x - this.x);
+            if (minDist > 220) {
+                this.x += Math.cos(this.angle) * this.speed * 0.8;
+                this.y += Math.sin(this.angle) * this.speed * 0.8;
+            } else if (minDist < 120) {
+                this.x -= Math.cos(this.angle) * this.speed * 0.6;
+                this.y -= Math.sin(this.angle) * this.speed * 0.6;
+            }
+            if (minDist < 240) this.useWeapon(0);
+            if (minDist < 550) this.useWeapon(1);
+            if (minDist > 180 && minDist < 480) this.useWeapon(2, nearest.x, nearest.y);
+        } else {
+            this.aiChangeDirTimer -= dt;
+            if (this.aiChangeDirTimer <= 0) {
+                const randAngle = Math.random() * Math.PI * 2;
+                this.aiMoveDir = { x: Math.cos(randAngle), y: Math.sin(randAngle) };
+                this.angle = randAngle;
+                this.aiChangeDirTimer = 1500 + Math.random() * 2000;
+            }
+            this.x += this.aiMoveDir.x * this.speed * 0.6;
+            this.y += this.aiMoveDir.y * this.speed * 0.6;
+        }
+    }
+
+    useWeapon(slotIndex, targetX = null, targetY = null) {
+        const now = performance.now();
+        const w = this.weapons[slotIndex];
+        if (now - w.lastUsed < w.cd) return;
+
+        w.lastUsed = now;
+        this.revealTimer = 1500;
+
+        if (slotIndex === 0) {
+            for (let i = -2; i <= 2; i++) {
+                const spread = this.angle + i * 0.14;
+                projectiles.push({
+                    x: this.x + Math.cos(this.angle) * 25,
+                    y: this.y + Math.sin(this.angle) * 25,
+                    vx: Math.cos(spread) * 11,
+                    vy: Math.sin(spread) * 11,
+                    dmg: 75 * this.dmgMult,
+                    life: 25 * this.rangeMult,
+                    owner: this,
+                    color: '#f1c40f',
+                    radius: 5
+                });
+            }
+        } else if (slotIndex === 1) {
+            projectiles.push({
+                x: this.x + Math.cos(this.angle) * 25,
+                y: this.y + Math.sin(this.angle) * 25,
+                vx: Math.cos(this.angle) * 15,
+                vy: Math.sin(this.angle) * 15,
+                dmg: 140 * this.dmgMult,
+                life: 45 * this.rangeMult,
+                owner: this,
+                color: '#3498db',
+                radius: 6
+            });
+        } else if (slotIndex === 2) {
+            let tx = targetX ?? mouse.worldX;
+            let ty = targetY ?? mouse.worldY;
+            const maxThrow = 450 * this.rangeMult;
+            const dist = Math.hypot(tx - this.x, ty - this.y);
+            if (dist > maxThrow) {
+                tx = this.x + Math.cos(this.angle) * maxThrow;
+                ty = this.y + Math.sin(this.angle) * maxThrow;
+            }
+            grenades.push({
+                startX: this.x, startY: this.y,
+                targetX: tx, targetY: ty,
+                progress: 0,
+                speed: 0.025,
+                dmg: 280 * this.dmgMult,
+                radius: 95,
+                owner: this
+            });
+        }
+    }
+
+    takeDamage(amount, attacker) {
+        if (this.hp <= 0) return;
+        this.hp -= amount;
+        this.revealTimer = 1000;
+
+        if (this.hp <= 0) {
+            this.hp = 0;
+            createParticles(this.x, this.y, this.color, 25);
+            items.push({ x: this.x, y: this.y });
+            if (attacker && attacker.isPlayer) {
+                kills++;
+                document.getElementById('kill-count').innerText = kills;
+            }
+            checkGameOver();
+        }
+    }
+
+    draw(ctx) {
+        if (this.hp <= 0) return;
+
+        let alpha = 1.0;
+        if (this.inBush && this.revealTimer <= 0) {
+            if (this.isPlayer) {
+                alpha = 0.45;
+            } else {
+                const distToPlayer = player ? Math.hypot(this.x - player.x, this.y - player.y) : 999;
+                if (distToPlayer > 130) return;
+                alpha = 0.5;
+            }
+        }
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+
+        // 瞄準指示器（拖曳右側技能搖桿時顯示精準預測軌跡）
+        if (this.isPlayer) {
+            if (aimStick.active) {
+                this.drawAimPreview(ctx);
+            } else {
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y);
+                ctx.lineTo(this.x + Math.cos(this.angle) * 55, this.y + Math.sin(this.angle) * 55);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+            }
+        }
+
+        // 角色本體
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = this.isPlayer ? '#f1c40f' : '#ffffff';
+        ctx.stroke();
+
+        ctx.font = '26px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(this.emoji, this.x, this.y + 2);
+
+        // 血條
+        const barW = 50, barH = 6;
+        const hpRatio = this.hp / this.maxHp;
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(this.x - barW/2, this.y - 38, barW, barH);
+        ctx.fillStyle = this.isPlayer ? '#2ecc71' : '#e74c3c';
+        ctx.fillRect(this.x - barW/2, this.y - 38, barW * hpRatio, barH);
+
+        ctx.restore();
+    }
+
+    // 繪製手機按住技能搖桿時的地面瞄準輔助線
+    drawAimPreview(ctx) {
+        const slot = aimStick.slot;
+        const angle = aimStick.isDragged ? aimStick.angle : this.angle;
+
+        if (slot === 0) {
+            // 散彈扇形瞄準區
+            const range = 275 * this.rangeMult;
+            ctx.beginPath();
+            ctx.moveTo(this.x, this.y);
+            ctx.arc(this.x, this.y, range, angle - 0.3, angle + 0.3);
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(241, 196, 15, 0.25)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(241, 196, 15, 0.7)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        } else if (slot === 1) {
+            // 步槍直線瞄準軌跡
+            const range = 675 * this.rangeMult;
+            ctx.beginPath();
+            ctx.moveTo(this.x, this.y);
+            ctx.lineTo(this.x + Math.cos(angle) * range, this.y + Math.sin(angle) * range);
+            ctx.strokeStyle = 'rgba(52, 152, 219, 0.6)';
+            ctx.lineWidth = 12;
+            ctx.stroke();
+        } else if (slot === 2) {
+            // 炸彈落點圈
+            const maxThrow = 450 * this.rangeMult;
+            const throwDist = aimStick.isDragged ? Math.max(100, aimStick.power * maxThrow) : 260;
+            const tx = this.x + Math.cos(angle) * throwDist;
+            const ty = this.y + Math.sin(angle) * throwDist;
+
+            ctx.beginPath();
+            ctx.moveTo(this.x, this.y);
+            ctx.lineTo(tx, ty);
+            ctx.setLineDash([8, 8]);
+            ctx.strokeStyle = 'rgba(231, 76, 60, 0.7)';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.beginPath();
+            ctx.arc(tx, ty, 95, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(231, 76, 60, 0.25)';
+            ctx.fill();
+            ctx.strokeStyle = '#e74c3c';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+    }
+}
+
+// 初始化地圖
+function initMap() {
+    bushes = []; walls = []; items = [];
+    for (let i = 0; i < 25; i++) {
+        walls.push({
+            x: 200 + Math.random() * (MAP_SIZE - 400),
+            y: 200 + Math.random() * (MAP_SIZE - 400),
+            w: 60 + Math.random() * 80,
+            h: 60 + Math.random() * 80
+        });
+    }
+    for (let i = 0; i < 45; i++) {
+        bushes.push({
+            x: 150 + Math.random() * (MAP_SIZE - 300),
+            y: 150 + Math.random() * (MAP_SIZE - 300),
+            radius: 55 + Math.random() * 35
+        });
+    }
+    for (let i = 0; i < 15; i++) {
+        items.push({
+            x: 200 + Math.random() * (MAP_SIZE - 400),
+            y: 200 + Math.random() * (MAP_SIZE - 400)
+        });
+    }
+}
+
+function createParticles(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 1 + Math.random() * 4;
+        particles.push({
+            x, y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            life: 20 + Math.random() * 15,
+            color
+        });
+    }
+}
+
+function startGame(charKey) {
+    document.getElementById('start-screen').style.display = 'none';
+    initMap();
+    entities = []; projectiles = []; grenades = []; particles = []; kills = 0;
+
+    player = new Entity(MAP_SIZE/2, MAP_SIZE/2, charKey, true);
+    entities.push(player);
+
+    const keysList = Object.keys(CHARACTERS);
+    for (let i = 0; i < 9; i++) {
+        const randChar = keysList[Math.floor(Math.random() * keysList.length)];
+        const angle = (i / 9) * Math.PI * 2;
+        const dist = 500 + Math.random() * 500;
+        entities.push(new Entity(
+            MAP_SIZE/2 + Math.cos(angle) * dist,
+            MAP_SIZE/2 + Math.sin(angle) * dist,
+            randChar,
+            false
+        ));
+    }
+
+    gameState = 'PLAYING';
+    lastTime = performance.now();
+    requestAnimationFrame(gameLoop);
+}
+
+function checkGameOver() {
+    const alive = entities.filter(e => e.hp > 0);
+    document.getElementById('alive-count').innerText = alive.length;
+
+    if (player.hp <= 0) {
+        gameState = 'OVER';
+        document.getElementById('end-title').innerText = '💀 你被淘汰了！';
+        document.getElementById('end-stats').innerText = `最終排名: 第 ${alive.length + 1} 名 | 擊殺數: ${kills}`;
+        document.getElementById('end-screen').style.display = 'flex';
+    } else if (alive.length === 1 && alive[0] === player) {
+        gameState = 'OVER';
+        document.getElementById('end-title').innerText = '🏆 大吉大利，動物之王！';
+        document.getElementById('end-stats').innerText = `成功吃雞！總擊殺數: ${kills}`;
+        document.getElementById('end-screen').style.display = 'flex';
+    }
+}
+
+// 繪製螢幕上的虛擬搖桿視覺反饋
+function drawVirtualSticks(ctx) {
+    // 1. 左側移動搖桿
+    if (moveStick.active) {
+        ctx.save();
+        // 外圈底座
+        ctx.beginPath();
+        ctx.arc(moveStick.originX, moveStick.originY, moveStick.maxRadius, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // 內圈搖桿頭
+        const knobX = moveStick.originX + moveStick.dx * moveStick.maxRadius;
+        const knobY = moveStick.originY + moveStick.dy * moveStick.maxRadius;
+        ctx.beginPath();
+        ctx.arc(knobX, knobY, 24, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+        ctx.fill();
+        ctx.restore();
+    }
+
+    // 2. 右側技能瞄準搖桿
+    if (aimStick.active) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(aimStick.startX, aimStick.startY, aimStick.maxRadius, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(241, 196, 15, 0.15)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(241, 196, 15, 0.5)';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        const rawDx = aimStick.currX - aimStick.startX;
+        const rawDy = aimStick.currY - aimStick.startY;
+        const dist = Math.min(Math.hypot(rawDx, rawDy), aimStick.maxRadius);
+        const angle = Math.atan2(rawDy, rawDx);
+        const knobX = aimStick.startX + Math.cos(angle) * dist;
+        const knobY = aimStick.startY + Math.sin(angle) * dist;
+
+        ctx.beginPath();
+        ctx.arc(knobX, knobY, 22, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(241, 196, 15, 0.8)';
+        ctx.fill();
+        ctx.restore();
+    }
+}
+
+let lastTime = 0;
+function gameLoop(now) {
+    if (gameState !== 'PLAYING') return;
+    const dt = now - lastTime;
+    lastTime = now;
+
+    if (zone.radius > zone.targetRadius) {
+        zone.radius -= zone.shrinkSpeed;
+    }
+
+    entities.forEach(e => e.update(dt));
+
+    // 更新子彈
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+        const p = projectiles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life--;
+
+        let hit = false;
+        for (const w of walls) {
+            if (p.x > w.x && p.x < w.x + w.w && p.y > w.y && p.y < w.y + w.h) {
+                hit = true; break;
+            }
+        }
+        if (!hit) {
+            for (const e of entities) {
+                if (e !== p.owner && e.hp > 0 && Math.hypot(p.x - e.x, p.y - e.y) < e.radius + p.radius) {
+                    e.takeDamage(p.dmg, p.owner);
+                    createParticles(p.x, p.y, p.color, 6);
+                    hit = true; break;
+                }
+            }
+        }
+        if (hit || p.life <= 0) projectiles.splice(i, 1);
+    }
+
+    // 更新手榴彈
+    for (let i = grenades.length - 1; i >= 0; i--) {
+        const g = grenades[i];
+        g.progress += g.speed;
+        if (g.progress >= 1) {
+            createParticles(g.targetX, g.targetY, '#e74c3c', 30);
+            entities.forEach(e => {
+                if (e.hp > 0 && Math.hypot(e.x - g.targetX, e.y - g.targetY) <= g.radius + e.radius) {
+                    e.takeDamage(g.dmg, g.owner);
+                }
+            });
+            grenades.splice(i, 1);
+        }
+    }
+
+    // 更新粒子
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx;
+        pt.y += pt.vy;
+        pt.life--;
+        if (pt.life <= 0) particles.splice(i, 1);
+    }
+
+    // 更新冷卻遮罩
+    if (player) {
+        player.weapons.forEach((w, idx) => {
+            const elapsed = now - w.lastUsed;
+            const pct = Math.max(0, 100 - (elapsed / w.cd) * 100);
+            document.getElementById(`cd-${idx}`).style.height = `${pct}%`;
+        });
+    }
+
+    // 畫面渲染
+    ctx.fillStyle = '#27ae60';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.save();
+    // 套用自適應視野縮放與攝影機跟隨
+    ctx.scale(viewScale, viewScale);
+    const camX = (canvas.width / 2) / viewScale - player.x;
+    const camY = (canvas.height / 2) / viewScale - player.y;
+    ctx.translate(camX, camY);
+
+    // 格線
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)';
+    ctx.lineWidth = 2;
+    for (let x = 0; x <= MAP_SIZE; x += 100) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, MAP_SIZE); ctx.stroke();
+    }
+    for (let y = 0; y <= MAP_SIZE; y += 100) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(MAP_SIZE, y); ctx.stroke();
+    }
+
+    // 補血包
+    items.forEach(item => {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(item.x, item.y, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#e74c3c';
+        ctx.fillRect(item.x - 8, item.y - 3, 16, 6);
+        ctx.fillRect(item.x - 3, item.y - 8, 6, 16);
+    });
+
+    // 牆壁
+    ctx.fillStyle = '#7f8c8d';
+    ctx.strokeStyle = '#34495e';
+    ctx.lineWidth = 4;
+    walls.forEach(w => {
+        ctx.fillRect(w.x, w.y, w.w, w.h);
+        ctx.strokeRect(w.x, w.y, w.w, w.h);
+    });
+
+    // 角色
+    entities.forEach(e => e.draw(ctx));
+
+    // 草叢
+    bushes.forEach(b => {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(22, 160, 133, 0.78)';
+        ctx.fill();
+    });
+
+    // 子彈
+    projectiles.forEach(p => {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.fill();
+    });
+
+    // 手榴彈
+    grenades.forEach(g => {
+        ctx.beginPath();
+        ctx.arc(g.targetX, g.targetY, g.radius, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(231, 76, 60, 0.2)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(231, 76, 60, 0.8)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        const curX = g.startX + (g.targetX - g.startX) * g.progress;
+        const curY = g.startY + (g.targetY - g.startY) * g.progress;
+        const arcHeight = Math.sin(g.progress * Math.PI) * 12;
+        ctx.font = `${20 + arcHeight}px Arial`;
+        ctx.fillText('💣', curX, curY);
+    });
+
+    // 粒子
+    particles.forEach(pt => {
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(pt.x, pt.y, 5, 5);
+    });
+
+    // 毒圈
+    ctx.beginPath();
+    ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
+    ctx.strokeStyle = '#9b59b6';
+    ctx.lineWidth = 10;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.rect(-1000, -1000, MAP_SIZE + 2000, MAP_SIZE + 2000);
+    ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2, true);
+    ctx.fillStyle = 'rgba(142, 68, 173, 0.35)';
+    ctx.fill();
+
+    ctx.restore();
+
+    // 在最上層繪製螢幕觸控搖桿
+    drawVirtualSticks(ctx);
+
+    requestAnimationFrame(gameLoop);
+}
+</script>
+</body>
+</html>
